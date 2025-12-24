@@ -1,0 +1,103 @@
+name: Terraform Steps
+description: Run Terraform plan from PRs and Terraform plan/apply from `main`
+
+inputs:
+  client-id:
+    description: The service principal Client ID to use
+    required: true
+
+  default-subscription-id:
+    description: The default Subscription ID to use. The service principal must have access.
+    required: true
+
+  tenant-id:
+    description: The Azure Active Directory Tenant ID to use.
+    required: true
+
+  enable-AzPSSession:
+    description: If Azure PowerShell login is enabled. Defaults to false.
+    required: false
+    default: false
+
+  install-Sqlcmd:
+    description: If Sqlcmd should be installed. Needed if database is deployed.
+    required: false
+    default: false
+
+  working-directory:
+    description: The directory where the Terraform configuration is located.
+    required: true
+    default: .
+
+  plan-title:
+    description: The title of the comment that GitHub will add after a `terraform plan`.
+    required: true
+
+  terraform-version:
+    description: The Terraform version to use
+    required: true
+    default: "1.1.9"
+
+  GITHUB_TOKEN:
+    description: The secrets.GITHUB_TOKEN so that the action can create a comment on the PR
+    required: true
+
+  workspace:
+    description: Terraform workspace to use or create a new one.
+    required: true
+    default: dev
+
+  run_apply_separately:
+    description: If true, skips Terraform Apply (for plan-only workflows)
+    required: false
+    default: false
+
+branding:
+  icon: coffee
+
+runs:
+  using: composite
+
+  steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Setup Terraform
+      uses: hashicorp/setup-terraform@v3
+      with:
+        terraform_version: ${{ inputs.terraform-version }}
+        terraform_wrapper: false
+
+    - name: Az CLI Login
+      uses: azure/login@v2
+      with:
+        client-id: ${{ inputs.client-id }}
+        tenant-id: ${{ inputs.tenant-id }}
+        subscription-id: ${{ inputs.default-subscription-id }}
+        enable-AzPSSession: ${{ inputs.enable-AzPSSession }}
+
+    - name: Setup Sqlcmd
+      if: ${{ inputs.install-Sqlcmd == 'true' }}
+      uses: azure/powershell@v2
+      with:
+        azPSVersion: latest
+        inlineScript: |
+          Save-AzContext -Path ${{ github.workspace }}/${{ inputs.working-directory }}/current-context.json
+          Install-Module -Name SqlServer -Scope CurrentUser -Force
+          Write-Host "SQLcmd installed..."
+
+    - name: Terraform Format
+      id: fmt
+      run: terraform fmt -check
+      continue-on-error: true
+      working-directory: ${{ inputs.working-directory }}
+      shell: bash
+
+    - name: Terraform Init
+      id: init
+      run: terraform init
+      working-directory: ${{ inputs.working-directory }}
+      shell: bash
+      env:
+        ARM_CLIENT_ID: ${{ inputs.client-id }}
+        ARM_SUBSCRIPTION_ID: ${{ input
